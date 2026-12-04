@@ -8,9 +8,10 @@ module.exports = async (req, res) => {
     const q = req.query || {};
     if (!/^[a-f0-9]{16}$/.test(q.x || '') || !/^[a-f0-9]{12}$/.test(q.id || '') || !U()) return res.status(404).end();
     try {
-      const j = await rd([['GET', q.x + ':img:' + q.id]]), d = j[0] && j[0].result;
+      const j = await rd([['GET', q.x + ':img:' + q.id]]); let d = j[0] && j[0].result, png = false;
       if (!d) return res.status(404).end();
-      res.setHeader('Content-Type', 'image/jpeg'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (d[0] === 'p') { png = true; d = d.slice(1); } else if (d[0] === 'j') d = d.slice(1);
+      res.setHeader('Content-Type', png ? 'image/png' : 'image/jpeg'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       return res.end(Buffer.from(d, 'base64'));
     } catch (e) { return res.status(500).end(); }
   }
@@ -18,7 +19,7 @@ module.exports = async (req, res) => {
   const a = gate(req, res); if (!a) return;
   if (!U()) return res.status(500).json({ error: 'Database not connected yet. In Vercel, connect Upstash Redis (prefix KV) and redeploy.' });
   try { await transport(a).verify(); } catch (e) { return res.status(401).json({ error: 'Login failed. Sign in again.' }); }
-  const x = xOf(a.user), { data, del } = req.body || {};
+  const x = xOf(a.user), { data, del, mime } = req.body || {};
   try {
     if (del) {
       if (!/^[a-f0-9]{12}$/.test(del)) return res.status(400).json({ error: 'Bad id' });
@@ -28,7 +29,7 @@ module.exports = async (req, res) => {
     const n = await rd([['SCARD', x + ':imgs']]);
     if ((n[0] && n[0].result) >= 60) return res.status(400).json({ error: 'You have reached 60 uploaded images. Delete some first.' });
     const id = crypto.randomBytes(6).toString('hex');
-    const j = await rd([['SET', x + ':img:' + id, data], ['SADD', x + ':imgs', id]]);
+    const j = await rd([['SET', x + ':img:' + id, (mime === 'image/png' ? 'p' : 'j') + data], ['SADD', x + ':imgs', id]]);
     if (!j[0] || j[0].error) throw new Error('save');
     res.json({ id });
   } catch (e) { res.status(500).json({ error: 'Could not save the image' }); }
